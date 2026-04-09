@@ -1,0 +1,168 @@
+# DMC Circuit — Section 7: Magnetite Recovery Circuit
+
+## Magnetite Overview
+
+Magnetite is a magnetic form of iron oxide. The ore is mined, crushed and separated by magnetic separators. For use in a coal processing plant, magnetite must meet quality specifications covering magnetic strength, moisture content, and magnetics content.
+
+Magnetite grades (from coarser to finer): fine, superfine, ultrafine, mega-fine. The reason for selecting different grades relates to the plant operating density range for the dense medium cyclone. For lower operating densities (consistently below 1.33–1.35), a finer grade is needed to prevent surging or other detrimental behaviour. On the downside, finer grade magnetite is more difficult to recover in the magnetite recovery circuit, leading to increased overall magnetite consumption.
+
+**Target magnetite consumption:** ≤ 0.5 kg/tdcf (kilogram per tonne dry cyclone feed).
+
+## Three Sources of Magnetite Loss
+
+1. **Coarse centrifuge product** — once on the product conveyor, it is lost
+2. **Reject screen discharge**
+3. **Tailings stream from the wet drum magnetic separators**
+
+**Acceptable magnetics content:**
+
+| Stream | Limit |
+|--------|-------|
+| Product | < 0.2 kg/tds |
+| Reject | < 0.2 kg/tds |
+| Mag Sep Tailings | < 0.05 g/L |
+
+## Dilute Medium Circuit
+
+Dilute medium from:
+- Product Screen (CSC102 / CSC202)
+- Reject Screen (CSC103 / CSC203)
+- Coarse Coal Centrifuge effluent (CCE101/CCE102 and CCE201/CCE202)
+- Bleed off from Correct Medium Splitter Box (CSB110 / CSB210)
+
+…is collected in the Dilute Medium Sump (CSU103 / CSU203). This sump level is controlled by the Dilute Medium Sump Level Controller (CSU103-LIC01 / CSU203-LIC01). If the level is too low, water is added via the Dilute Medium Sump Level Control Valve (CSU103-LCV01 / CSU203-LCV01) via the Clarified Water Head Tank (CTK009).
+
+During startup, the Dilute Medium Sump Feed Valve 3 (CSU103-FSV03) is opened to allow a recycle of flow back to the Dilute Medium Sump (CSU103). When material flows through the plant, CSU103-FSV03 is closed, diverting return water from the magnetic separator tails onto the desliming screen.
+
+Dilute feed is pumped to the Magnetic Separator Feed Distributor (CSB102 / CSB202) gravitating down to the Magnetic Separator Feed Box (CSB112 / CSB212). The feed box runs with an overflow piped back to the Dilute Medium Sump (CSU103 / CSU203), providing a constant flow to the Magnetic Separators (CMS101 / CMS201 and CMS102 / CMS202).
+
+The Magnetic Separator Feed Box Level Transmitter (CSB112-LIT01 / CSB212-LIT01) monitors the level and pump status of the Dilute Medium Pump (CPU103 / CPU203).
+
+## Magnetic Separators
+
+The Magnetic Separators are 915mm diameter, 2745mm wide drums of counter rotation, radial pole configuration. Feed is introduced and the magnetite concentrate is recovered immediately. Non-magnetic feed flows under the separator drum.
+
+Overflow from the Magnetic Separators is used as rinse water for the Desliming, Product and Reject Screens. Concentrate gravitates to the Correct Medium Sump (CSU102 / CSU202) via the Correct Medium Distributor (CSB101 / CSB201). Magnetic separator tailings are fed to the Desliming Screen (CSC101 / CSC201) via a Desliming Screen Flood Box (CSC101-CSY003 / CSC201-CSY003).
+
+### Functions of Magnetic Separators
+
+1. **Treatment of dilute medium:** reject water; reject non-magnetic solids; concentrate magnetite to a high-density slurry.
+2. **Concentration of medium:** medium stored ready for recirculation is of higher density than the plant operating set point — allows controlled water addition to dilute to required density.
+3. **Medium cleaning:** excess medium viscosity inhibits free movement of solids being separated. Magnetic separators remove non-magnetic solids to reduce viscosity.
+
+### Specifications (Eriez)
+
+| Specification | Value |
+|--------------|-------|
+| Make | Eriez |
+| Drum size | 915mm diameter × 2745mm length |
+| Drive rotation | Counter rotation |
+| Drive type | Direct mounted gear box |
+| Drum speed | 11 rpm |
+| Permanent magnet | Strontium ferrite |
+| Motor | 5.5 kW |
+
+Recovery of magnetite is up to 99.99% in primary applications for concentrate slurry densities of 2.1 to 2.3.
+
+### Variables Affecting Magnetite Recovery
+
+- **Magnetic field strength:** Must be sufficient to collect ferromagnetic minerals.
+- **Hydraulic capacity (flow rate):** As flow rate increases, slurry velocity and fluid drag force increase, tending to detach more magnetite particles from the magnetic field.
+- **Percent solids:** As percent solids increases, slurry becomes more viscous, minimising fluid drag effects.
+- **Ferromagnetic content (magnetic loading):** Exceeding the magnetic loading limit results in increased magnetite losses.
+
+### Design
+
+The counter-rotation wet drum tank style is preferred for heavy media applications. The drum rotates against the slurry flow. The slurry enters the feed box and flows directly into the magnetic field generated by the drum. The magnetite is attracted by the magnetic field, collected on the drum surface, and rotated out of the slurry flow. Any magnetite not immediately collected will pass through to a magnetic scavenging zone.
+
+The magnetic element incorporates several agitating magnetic poles (alternating pole) to provide a high degree of cleaning, mounted on a stationary shaft enclosed in a rotating stainless steel shell (drum) secured to drum heads on bearings.
+
+### Components
+
+**Tank and frame:**
+- Drum clamping blocks set up so that the feed gap between drum and pan is correct to carry the design volume
+- Mounting blocks can be moved along end frames on slots to adjust gap between drum and discharge lip of pan
+- All components are non-magnetic stainless steel
+
+**Feed tray and manifold:**
+- Must distribute feed over full length of drum
+- Manifold should be easy to open up and clear
+- Check screen where feed tray discharges into tank to remove tramp sizes that may block tails spigots or damage the drum skin
+
+**Drum:**
+- Series of long bar magnets mounted to a fixed shaft
+- End discs, shell and wear skin rotate around fixed shaft on anti-friction bearings with special grease-purged seals
+- Shaft angle can be rotated in mounting blocks — adjusts position of magnet poles
+
+**Tailings spigots:** three (3) smaller Primary Drop Pipes with small orifice plates fitted at the top of each drop pipe to control separator level and remove non-magnetic solids.
+
+### Operational Requirements
+
+- **Drum set-up:** check visually and confirm by sampling and measurement.
+- **Magnet angle** (position of last pole) must be rechecked after any maintenance where drum shaft is loosened. Confirmation of correct alignment: check concentrate density and magnetics in tailings.
+- **Squeeze pan gap** (gap between drum and pan at discharge lip): squeezes water from concentrate just before it leaves the drum. If too tight — magnetics forced back into tank; if too loose — excess water in concentrate.
+- **Volume flow rate:** should be constant and within design limits.
+- **Solids content:** should not be too concentrated or too dilute.
+- **Magnetics content:** must lie within removal capacity (can be too high or too low).
+- **Non-magnetic solids:** ratio of magnetic to non-magnetic solids should lie within certain limits. Low magnetic content slurries are less likely to be treated efficiently.
+
+### Operator Maintenance
+
+- Mag separators should run with visibly similar flow rates right across the width of the drum. If noticeably different, consult the plant process engineer.
+- Routine hose down and check for worn distributor, feed pipes, feed oversize protection screen, tanks, launders and underflow pipes.
+- Orifices should be checked for blockages on down days (can also be checked any time a suspected blockage is present — e.g. when the dilute medium sump suddenly overflows during normal plant operation with no floor clean-up).
+
+## Magnetite Consumption Monitoring
+
+Good practice dictates periodic checks on the drum combined with magnetic strength checks. In some cases, magnetite can seep into the drum via a fracture, short-circuiting the magnetic field.
+
+**Shift basis checks:**
+- Check for uneven feed distribution to the magnetic separators
+- Check the drum skin condition
+- Estimate underflow losses using a mag wand
+- Check for even and adequate spray coverage across the entire width of the product, reject and deslime screens
+
+## Assessing Magnetic Separators (Wand Test)
+
+1. Use a clean wand with magnet in down position.
+2. Collect separator underflow and pour into a clean one-litre Marcy bucket to the full mark.
+3. Gently insert probe into slurry and gently swirl to collect magnetite.
+4. Remove probe and rinse in clean water to remove any coal.
+5. Compare collected magnetite with standard photographs.
+6. For quantitative assessment: raise magnet and rinse adhering magnetite into a clean beaker; repeat until negligible magnetite is being collected. Dry and weigh magnetite.
+
+**Typical losses:** < 0.15 g/L; older separators 0.3–0.5 g/L. Excessive losses if content exceeds 0.8 g/L.
+
+Normal practice: sweep the wand across the full length of the screen discharge several times, cutting backwards and forwards at a steady speed. If one screen discharge contains much more magnetite, recheck and examine sections of the screen discharge — look for uneven or blocked spray coverage or heavier/finer solids loading. If magnetite loss is uniform across the screen, look for other abnormalities such as inadequate rinsing water volume.
+
+For magnetic separator tailings: place wand into the spigot discharge stream for 3 seconds. If a spigot is worn, losses are likely higher because greater downward force is dislodging magnetite particles. Look for worn spigot ID or blockages above the spigot.
+
+Alternatively: collect tailings sample in a clear plastic beaker, place magnet under the beaker, move the magnet around the base and leave for 10 seconds, then pour out the contents. The magnetite attached to the magnet gives an indication of losses.
+
+## Troubleshooting
+
+### High Mags in Separator Tailings
+
+Causes to investigate:
+- Worn tailings spigots (larger ID increases downward fluid drag, dislodging magnetite)
+- Blockages above the spigot
+- Exceeded magnetic loading capacity (too high flow rate or magnetics content)
+- Incorrect drum angle/magnet angle
+- Squeeze pan gap too loose (excess water diluting concentrate, reducing recovery)
+- Insufficient separator level
+
+### High Mags in Product
+
+Causes to investigate:
+- Inadequate or blocked product screen spray coverage (magnetite not rinsed off coal)
+- Incorrect pre-drain section to rinse section boundary (rinse water cross-contaminating drain section)
+- Insufficient spray water volume to product screen
+- Blocked spray nozzles on product screen spray bars
+
+### High Mags in Reject
+
+Causes to investigate:
+- Inadequate or blocked reject screen spray coverage
+- Heavy reject screen loading (surging DMC causing periodic reject screen overload, reducing rinsing effectiveness)
+- Blocked or insufficient spray water to reject screen spray bars (CSC103-CSY001, CSC103-CSY002)
+- Incorrect pre-drain/rinse section boundary on reject screen

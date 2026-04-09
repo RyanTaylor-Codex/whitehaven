@@ -1,0 +1,19 @@
+[project]
+name = "whitehaven-data-explore"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3>=1.34.0",
+    "duckdb>=1.5.0",
+    "jupyter>=1.1.1",
+    "matplotlib>=3.10.8",
+    "numpy<2.4",
+    "openpyxl>=3.1.0",
+    "pandas>=2.0.0",
+    "psycopg2-binary>=2.9.0",
+    "pyarrow",
+    "pytz>=2026.1.post1",
+    "sqlalchemy>=2.0.0",
+]

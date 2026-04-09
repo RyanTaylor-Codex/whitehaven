@@ -1,0 +1,645 @@
+{
+  "project": "Whitehaven Plant KPI & Optimisation Platform",
+  "created": "2026-03-26",
+  "architecture": {
+    "summary": "End-to-end data platform: raw CSVs → silver layer → gold layers → ML models → frontend. Equipment metadata in a graph-traversable store. Recommendations and KPIs served to frontend via API and document DB.",
+    "components": [
+      {
+        "id": "ARCH-01",
+        "name": "Silver Layer — Iceberg Parquet in S3",
+        "description": "Single source of truth for all time series data. IoT tags and AMPLA data stored as Iceberg parquet tables, partitioned by time (year/month/day), secondary partition by tag group TBD.",
+        "technology": "Apache Iceberg, Parquet, S3",
+        "consumed_by": ["ARCH-02", "ARCH-06"],
+        "epics": ["EPIC-01"]
+      },
+      {
+        "id": "ARCH-02",
+        "name": "Gold Layer Pipeline — PySpark on SageMaker",
+        "description": "PySpark jobs running on SageMaker to transform silver layer into purpose-built gold layer datasets for ML training, KPI aggregation, and analysis.",
+        "technology": "PySpark, SageMaker",
+        "consumed_by": ["ARCH-03", "ARCH-05", "ARCH-06"],
+        "epics": ["EPIC-08"]
+      },
+      {
+        "id": "ARCH-03",
+        "name": "Gold Layer Organisation",
+        "description": "Structured gold layer datasets in S3, organised by use case: ML training sets (per-model), KPI aggregations, analysis-ready views. Naming convention and catalog TBD.",
+        "technology": "S3, Iceberg (or Glue Catalog for discovery)",
+        "storage_layout": {
+          "ml_training": "Per-model training datasets (plant-level ash, per-circuit ash x3, issue attribution training sets)",
+          "kpi_aggregations": "Throughput, recovery, ash distance, uptime time series with bucket classifications",
+          "analysis": "Pre-joined datasets for exploratory analysis",
+          "issue_attribution": "Normal vs deviation period feature sets per equipment group",
+          "recommendations": "Historical issue-to-resolution pattern datasets"
+        },
+        "epics": ["EPIC-08"]
+      },
+      {
+        "id": "ARCH-04",
+        "name": "Model Inference Layer",
+        "description": "Batch inference pipeline producing ash predictions over the full time series. Initially batch over 6 months, future state event-driven on significant change.",
+        "technology": "SageMaker (batch transform or processing jobs)",
+        "outputs": "Ash prediction time series written back to gold layer",
+        "models": ["Plant-level ash prediction", "Per-circuit ash prediction (DMC Coarse x2, Fine Spiral, Ultra Fine Flotation)"],
+        "epics": ["EPIC-05", "EPIC-11"]
+      },
+      {
+        "id": "ARCH-05",
+        "name": "Frontend Data Store — DynamoDB",
+        "description": "Document database storing recommendation documents and KPI summaries for frontend consumption. DynamoDB Streams + Lambda for webhook notifications on updates.",
+        "technology": "DynamoDB, DynamoDB Streams, Lambda",
+        "data": {
+          "kpi_events": "KPI_EVENT documents — deviation records with affected KPIs, circuits, severity, time window",
+          "issues": "ISSUE documents — attributed equipment problems linked to parent KPI_EVENT",
+          "recommendations": "RECOMMENDATION documents — suggested set point changes linked to parent ISSUE, with evidence and confidence",
+          "kpi_summaries": "Pre-computed KPI values and bucket classifications for display"
+        },
+        "epics": ["EPIC-10", "EPIC-06", "EPIC-03", "EPIC-04", "EPIC-14", "EPIC-15", "EPIC-16", "EPIC-17"]
+      },
+      {
+        "id": "ARCH-06",
+        "name": "Trend Data Query API",
+        "description": "API layer for querying tag time series data from the silver/gold layer. Serves both the ML team for visual analysis and the frontend for displaying tag trends to users.",
+        "technology": "API Gateway + Lambda (or similar), query engine TBD (Athena vs Spark SQL)",
+        "endpoints": {
+          "tag_timeseries": "Query specific tags for specific time periods",
+          "kpi_timeseries": "Query KPI values over time ranges",
+          "aggregations": "Configurable aggregation level (raw, hourly, daily)"
+        },
+        "epics": ["EPIC-09"]
+      },
+      {
+        "id": "ARCH-07",
+        "name": "Equipment Graph Database",
+        "description": "Graph-traversable store of plant equipment hierarchy and relationships. Equipment nodes with feeds/fed-by edges, linked tags, and issues. Must be LLM-traversable for future automated root cause analysis.",
+        "technology": "DynamoDB with adjacency lists OR Neptune — spike needed to decide (EPIC-02)",
+        "schema": {
+          "nodes": "Equipment (with region, circuit, tag list, normal operating ranges, issues)",
+          "edges": "feeds/fed-by relationships between equipment",
+          "tags": "Linked to parent equipment, classified by type (set point, PV, calculated)"
+        },
+        "epics": ["EPIC-02", "EPIC-07", "EPIC-13"]
+      }
+    ],
+    "domain_model": {
+      "description": "Core entity hierarchy: a KPI deviation creates a KPI_EVENT, which has one or many attributed ISSUES, each of which has one or many RECOMMENDATIONS for set point changes to resolve it.",
+      "entities": {
+        "KPI_EVENT": "A detected deviation in one or more KPIs (throughput, recovery, ash distance, uptime) at plant or circuit level. Created by EPIC-14. Has a time window, severity, and affected KPIs/circuits.",
+        "ISSUE": "An attributed equipment-level problem linked to a KPI_EVENT. Created by EPIC-15. Identifies which equipment is anomalous, which tags are abnormal, and confidence. A KPI_EVENT has one or many ISSUEs.",
+        "RECOMMENDATION": "A suggested set point change to resolve a specific ISSUE. Created by EPIC-16. Includes the set point, suggested value, historical evidence, and confidence. An ISSUE has one or many RECOMMENDATIONs."
+      },
+      "relationships": [
+        "KPI_EVENT 1 → N ISSUE",
+        "ISSUE 1 → N RECOMMENDATION"
+      ]
+    },
+    "data_flow": [
+      "Raw CSVs (IoT + AMPLA) → ARCH-01 (Silver Layer)",
+      "ARCH-01 → ARCH-02 (PySpark) → ARCH-03 (Gold Layers)",
+      "ARCH-03 → ARCH-04 (Model Inference) → predictions back to ARCH-03",
+      "ARCH-03 (KPIs) → EPIC-14 (KPI Monitoring) → KPI_EVENTs (deviation events)",
+      "KPI_EVENTs → EPIC-15 (Issue Attribution) → ISSUEs (attributed to equipment)",
+      "ISSUEs + ARCH-01 (set point history) → EPIC-16 (Recommendation Engine) → RECOMMENDATIONs",
+      "KPI_EVENTs + ISSUEs + RECOMMENDATIONs → ARCH-05 (DynamoDB for frontend)",
+      "ARCH-05 → EPIC-17 (Event Tracking) → lifecycle management, outcome monitoring",
+      "ARCH-01 + ARCH-03 → ARCH-06 (Trend API) → Frontend + ML team",
+      "P&IDs + domain knowledge → ARCH-07 (Equipment Graph) → EPIC-13 (Root Cause Analysis)"
+    ]
+  },
+  "dependency_graph": {
+    "EPIC-01": [],
+    "EPIC-02": [],
+    "EPIC-03": ["EPIC-01"],
+    "EPIC-04": ["EPIC-01"],
+    "EPIC-05": ["EPIC-01", "EPIC-08"],
+    "EPIC-06": ["EPIC-05"],
+    "EPIC-07": ["EPIC-01", "EPIC-02"],
+    "EPIC-08": ["EPIC-01"],
+    "EPIC-09": ["EPIC-01", "EPIC-08"],
+    "EPIC-10": [],
+    "EPIC-11": ["EPIC-05"],
+    "EPIC-12": [],
+    "EPIC-13": ["EPIC-02", "EPIC-15", "EPIC-07", "EPIC-09"],
+    "EPIC-14": ["EPIC-01", "EPIC-03", "EPIC-04", "EPIC-06"],
+    "EPIC-15": ["EPIC-01", "EPIC-02", "EPIC-07", "EPIC-08", "EPIC-14"],
+    "EPIC-16": ["EPIC-01", "EPIC-02", "EPIC-15"],
+    "EPIC-17": ["EPIC-10", "EPIC-16"],
+    "EPIC-18": ["EPIC-17"]
+  },
+  "parallel_workstreams": {
+    "description": "Epics that can begin immediately in parallel with no dependencies",
+    "stream_1_data_foundation": ["EPIC-01", "EPIC-02", "EPIC-12"],
+    "stream_2_frontend_alignment": ["EPIC-10"],
+    "note": "EPIC-10 and EPIC-02 can start day 1 alongside EPIC-01 ingestion work"
+  },
+  "phasing": {
+    "phase_1": {
+      "description": "Core platform: data pipeline, KPI calculations, ash prediction, issue attribution, recommendation engine, event tracking, and frontend delivery.",
+      "epics": ["EPIC-01", "EPIC-02", "EPIC-03", "EPIC-04", "EPIC-05", "EPIC-06", "EPIC-07", "EPIC-08", "EPIC-09", "EPIC-10", "EPIC-11", "EPIC-12", "EPIC-14", "EPIC-15", "EPIC-16", "EPIC-17"]
+    },
+    "phase_2_and_beyond": {
+      "description": "Enhancements that build on Phase 1 event history and operator usage. Not required for initial system operation.",
+      "epics": {
+        "EPIC-13": "Automated Root Cause Analysis via LLM graph traversal — requires mature equipment graph and attribution pipeline",
+        "EPIC-18": "Operator Feedback & Issue Taxonomy — nice-to-have that improves recommendation quality over time",
+        "feedback_learning": "Recommendation engine learns from operator actions and event outcomes (requires sufficient EPIC-17 history)",
+        "rl_indicators": "Reinforcement learning models alongside simple pattern matching (requires sufficient event/outcome data)"
+      }
+    }
+  },
+  "epics": [
+    {
+      "id": "EPIC-01",
+      "title": "Data Ingestion & Silver Layer",
+      "summary": "Consolidate raw CSV IoT tag data and AMPLA reporting data into queryable Iceberg parquet tables in S3, forming the silver layer for all downstream consumption.",
+      "context": {
+        "iot_tags": 6700,
+        "frequency": "30s",
+        "period": "6 months historical, 1 month future test set",
+        "source_format": "CSV (one per IoT file), AMPLA CSVs (time series + event driven)",
+        "target_format": "Iceberg parquet in S3 (Suggested by Data Team)",
+        "partitioning": "By time (year/month/day). Secondary partition by tag group TBD pending data team analysis on efficiency.",
+        "ampla_data": "Separate parquet table(s) alongside IoT data",
+        "consumers": {
+          "pyspark": "Gold layer creation and ML training data prep",
+          "api": "Query small portions for interrogation by ML team and display to frontend users"
+        }
+      },
+      "tasks_to_flesh_out": [
+        "Data profiling — assess gaps, sensor faults, outliers, duplicates across all CSVs",
+        "Define and implement data cleaning/imputation rules before silver layer write",
+        "Build ingestion pipeline to merge per-file IoT CSVs into partitioned Iceberg table",
+        "Build ingestion pipeline for AMPLA data into separate Iceberg table(s)",
+        "Define schema for IoT silver table (tag, timestamp, value, quality flags)",
+        "Define schema for AMPLA silver table(s) (time series + event/delay data)",
+        "Validate row counts and data integrity post-ingestion",
+        "Analyse secondary partitioning by tag group — benchmark query performance with and without"
+      ],
+      "flags": [
+        "Data quality is a significant risk — 6700 tags over 6 months will have issues. Budget time for profiling.",
+        "Partitioning strategy for tag groups needs data team input before finalising."
+      ]
+    },
+    {
+      "id": "EPIC-02",
+      "title": "Data Dictionary & Equipment Hierarchy",
+      "summary": "Build a structured, programmatically traversable data dictionary mapping all 6700 tags to plant regions, equipment, and process flow relationships using P&ID diagrams as the source of truth.",
+      "context": {
+        "tag_count": 6700,
+        "source": "P&ID diagrams, domain knowledge",
+        "hierarchy": "Plant Region → Equipment → Tags",
+        "graph_structure": "Equipment nodes with feeds/fed-by adjacency lists, must be LLM-traversable",
+        "storage": "DynamoDB (preferred, AWS stack), schema TBD",
+        "circuits": ["DMC Coarse Circuit 1", "DMC Coarse Circuit 2", "Fine Spiral Circuit", "Ultra Fine Flotation Circuit"]
+      },
+      "tasks_to_flesh_out": [
+        "Define equipment document schema including feeds/fed-by adjacency properties",
+        "Spike: test DynamoDB adjacency list traversal vs Neptune graph DB for LLM traversability — decide on storage",
+        "Systematically work through P&ID diagrams to extract equipment and flow relationships",
+        "Map all 6700 tags to their parent equipment and plant region",
+        "Classify tags by type (set point, PV, calculated, etc.)",
+        "Build tooling/scripts to query the graph (upstream/downstream from any equipment node)",
+        "Validate completeness — ensure all tags are mapped, all equipment has flow connections"
+      ],
+      "flags": [
+        "LLM-traversability is a future constraint — schema decisions now should account for this. A small spike is recommended.",
+        "P&ID processing is manual and time-intensive. Consider parallelising across team members by plant region."
+      ]
+    },
+    {
+      "id": "EPIC-03",
+      "title": "KPI Calculation — Throughput",
+      "summary": "Calculate plant throughput KPI from the RCV301 weightometer data and classify into performance buckets.",
+      "context": {
+        "source_tag": "RCV301 weightometer",
+        "buckets": ["Best", "High", "Average", "Below Average", "Low", "Off"],
+        "bucket_logic": "Off = plant not running (zero throughput). Remaining buckets are NOT evenly spaced — thresholds are asymmetric around average (e.g., small gains above average = good, similar drop below = poor).",
+        "benchmarks": "Historical min/max from 6 month data. Nameplate capacity also useful as upper reference."
+      },
+      "tasks_to_flesh_out": [
+        "Extract and validate RCV301 weightometer time series from silver layer",
+        "Calculate historical min, max, mean, percentiles for throughput",
+        "Obtain nameplate capacity value for upper reference",
+        "Define bucket thresholds — work with process engineering (Adam) to set meaningful asymmetric boundaries",
+        "Implement throughput KPI calculation over the 6 month time series",
+        "Classify each time period into buckets",
+        "Validate results against known good/bad periods with process engineers"
+      ],
+      "flags": [
+        "Bucket thresholds need domain input — get Adam's sign-off. (Not critical can review as we go)"
+      ]
+    },
+    {
+      "id": "EPIC-04",
+      "title": "KPI Calculation — Recovery",
+      "summary": "Calculate overall plant recovery and per-circuit recovery KPIs from weightometer data and Adam's circuit-level formulas.",
+      "context": {
+        "overall_formula": "Product weight out / Feed weight in (simple weight-based initially)",
+        "per_circuit": "Adam (Senior Process Engineer) has formulas for per-circuit recovery",
+        "circuits": ["DMC Coarse 1", "DMC Coarse 2", "Fine Spiral", "Ultra Fine Flotation"]
+      },
+      "tasks_to_flesh_out": [
+        "Identify feed and product conveyor weightometer tags in silver layer",
+        "Implement overall recovery calculation (product / feed by weight)",
+        "Obtain per-circuit recovery formulas from Adam",
+        "Implement per-circuit recovery calculations",
+        "Apply recovery calculations across the 6 month time series",
+        "Classify into performance buckets (same bucket scheme as throughput)",
+        "Follow up with Adam on whether moisture/density corrections are needed",
+        "Validate results against known periods and AMPLA reporting data"
+      ],
+      "flags": [
+        "Dependency on Adam for per-circuit formulas — get these early.",
+        "Simple weight-based calc is the starting point but may need refinement."
+      ]
+    },
+    {
+      "id": "EPIC-05",
+      "title": "Ash Prediction Model",
+      "summary": "Build supervised learning models to predict feed ash content at higher frequency than current 4hr/12hr lab samples. Two separate modelling tasks: overall plant-level and per-circuit.",
+      "context": {
+        "current_sampling": {
+          "plant_level": "4hr lab readings (AMPLA data)",
+          "per_circuit": "12hr in/out ash measurements per circuit"
+        },
+        "target_frequency": "Event-driven (on significant change). Initial version is batch over full 6 months.",
+        "features": {
+          "starting_point": "Set point tags (operator-controlled)",
+          "additional": "PV tags (actual equipment values vs set points)",
+          "selection": "Feature selection is in scope — identify most contributing tags"
+        },
+        "circuits": "3 main circuits with distinct tag sets — separate models per circuit",
+        "training_data": "6 months historical, 1 month future holdout"
+      },
+      "tasks_to_flesh_out": [
+        "Join IoT tag data with AMPLA lab readings to create labelled training dataset (plant-level)",
+        "Join IoT tag data with 12hr circuit ash data to create labelled training datasets (per-circuit)",
+        "Exploratory data analysis — distributions, correlations, missing data patterns",
+        "Feature selection — identify set point and PV tags most predictive of ash content",
+        "Build baseline model (e.g., last-known-value interpolation) to benchmark against",
+        "Train and evaluate plant-level ash prediction model",
+        "Train and evaluate per-circuit ash prediction models (3 circuits, distinct tag sets)",
+        "Define validation strategy — cross-validation on 6 month data, holdout on future 1 month",
+        "Define event-driven trigger logic — what constitutes a 'large change' for re-prediction",
+        "Batch inference over full 6 month dataset to produce ash predictions time series",
+        "Model output validation — sanity check predictions against known lab readings"
+      ],
+      "flags": [
+        "4hr/12hr to 30s-equivalent is a large interpolation gap. Baseline model is critical to prove ML adds value.",
+        "Event-driven trigger definition is vague — needs a clear threshold or change-detection method.",
+        "Model drift detection needed once predictions are being consumed downstream."
+      ]
+    },
+    {
+      "id": "EPIC-06",
+      "title": "KPI Calculation — Ash Distance from Target",
+      "summary": "Using ash predictions from EPIC-05, calculate the KPI measuring distance between predicted ash and the target ash value. Target varies by desired product.",
+      "context": {
+        "dependency": "EPIC-05 (ash predictions must be at acceptable accuracy first)",
+        "target_value": "Varies depending on target product — available in existing data",
+        "two_phases": "Phase 1: Predict ash at all times. Phase 2: Calculate distance to target as KPI."
+      },
+      "tasks_to_flesh_out": [
+        "Identify target ash values in the data — map time periods to target product and its ash spec",
+        "Define distance metric (absolute difference, percentage, signed direction)",
+        "Implement ash distance from target calculation over the time series",
+        "Classify into performance buckets",
+        "Validate against known good/bad quality periods"
+      ],
+      "flags": [
+        "Blocked by EPIC-05 reaching acceptable prediction accuracy.",
+        "Target product changes over time need to be correctly mapped."
+      ]
+    },
+    {
+      "id": "EPIC-07",
+      "title": "Delay Classification & Equipment Linking",
+      "summary": "Process delay/event data from AMPLA to classify and link delay periods to specific equipment using the data dictionary from EPIC-02.",
+      "context": {
+        "source": "AMPLA CSV delay data (event-driven, not consistent time series)",
+        "current_state": "Some delays tagged to equipment, others are free-text operator comments mentioning equipment",
+        "goal": "Link all delays to specific equipment, forming the start of an 'issues' property on equipment in the data dictionary",
+        "dependency": "EPIC-02 (equipment hierarchy needed for linking)"
+      },
+      "tasks_to_flesh_out": [
+        "Profile delay data — volume, format, proportion tagged vs untagged",
+        "For tagged delays: map to equipment in data dictionary",
+        "For untagged delays: scope the NLP/classification approach (keyword/regex vs LLM — TBD based on data complexity)",
+        "Implement delay classification pipeline",
+        "Add 'issues' property to equipment documents in data dictionary linking to delay periods",
+        "Validate classification accuracy with domain experts",
+        "Link delay periods to the KPI time series to correlate equipment issues with performance drops"
+      ],
+      "flags": [
+        "Approach for free-text classification left intentionally vague — flesh out after profiling the data.",
+        "Depends on EPIC-02 for equipment hierarchy."
+      ]
+    },
+    {
+      "id": "EPIC-08",
+      "title": "Gold Layer & ML Training Pipelines",
+      "summary": "Build Spark-based pipelines to create gold layer datasets from the silver layer for ML model training and analysis.",
+      "context": {
+        "compute": "SageMaker instance with S3 access (existing)",
+        "tool": "Spark for gold layer creation and ML training data prep",
+        "consumers": ["ML model training (EPIC-05)", "Analysis/interrogation by ML team", "Frontend API layer"]
+      },
+      "tasks_to_flesh_out": [
+        "Define gold layer schemas for each ML use case (ash prediction training sets, KPI aggregations)",
+        "Build Spark jobs to transform silver → gold for ash model training data",
+        "Build Spark jobs for KPI aggregation gold tables",
+        "Set up repeatable pipeline (parameterised by date range, circuit, etc.)",
+        "Validate gold layer outputs against manual calculations"
+      ],
+      "flags": []
+    },
+    {
+      "id": "EPIC-09",
+      "title": "Data Interrogation API Layer",
+      "summary": "Build an API layer over the silver/gold Iceberg data for both the ML team's visual analysis and the frontend application's tag/time-series queries.",
+      "context": {
+        "consumers": ["ML team (visual analysis tooling)", "Frontend application (tag queries for specific periods)"],
+        "query_engine": "TBD",
+        "requirements": "Query specific tags for specific time periods, return time series data"
+      },
+      "tasks_to_flesh_out": [
+        "Define API contract — endpoints, query parameters (tags, time range, aggregation level)",
+        "Evaluate query engine (Athena vs Spark SQL vs other) for interactive query latency",
+        "Implement API service (Lambda + API Gateway or similar)",
+        "Implement tag time series query endpoint",
+        "Implement KPI summary query endpoint",
+        "Load testing — ensure acceptable latency for frontend use cases",
+        "Authentication and access control"
+      ],
+      "flags": [
+        "Query latency is critical for frontend UX — Athena cold starts may be an issue, needs evaluation.",
+        "IAM / access control not yet scoped."
+      ]
+    },
+    {
+      "id": "EPIC-10",
+      "title": "Frontend Data Contract & Recommendation Schema",
+      "summary": "Align with UI/UX team on the data contract between backend and the Figma-designed frontend. Define the recommendation document schema for DynamoDB.",
+      "context": {
+        "frontend_design": "Completed Figma design exists",
+        "recommendation_store": "DynamoDB (AWS)",
+        "data_needs": [
+          "Recommendation documents (format TBD — needs agreement)",
+          "KPI time series for display",
+          "Tag time series queries via silver layer API (EPIC-09)",
+          "Webhook/notification on recommendation table updates"
+        ],
+        "current_state": "Visual layout exists but data requirements not yet documented or agreed"
+      },
+      "tasks_to_flesh_out": [
+        "Review Figma design with UI/UX team — document every data element the frontend needs",
+        "Define recommendation document schema for DynamoDB",
+        "Define what a 'recommendation' contains (equipment, action, supporting KPI data, confidence, etc.)",
+        "Agree on API response formats for all frontend data needs",
+        "Define webhook/notification mechanism for recommendation updates (DynamoDB Streams + Lambda or similar)",
+        "Document the agreed data contract as a shared reference",
+        "Prototype a sample recommendation document and validate with UI/UX team"
+      ],
+      "flags": [
+        "This is a coordination epic — risk of misalignment if not done early.",
+        "Recommendation format is still loosely defined. Needs cross-team workshop."
+      ]
+    },
+    {
+      "id": "EPIC-11",
+      "title": "Model Validation & Monitoring",
+      "summary": "Cross-cutting concern: define validation strategy for all ML models during development and monitoring approach for production predictions.",
+      "context": {
+        "training_data": "6 months historical",
+        "test_data": "1 month future holdout (provided later)",
+        "models": ["Plant-level ash prediction", "Per-circuit ash prediction (x3)", "Issue attribution models (EPIC-15)"]
+      },
+      "tasks_to_flesh_out": [
+        "Define cross-validation strategy for development (e.g., time-series aware splits on 6 month data)",
+        "Define acceptance criteria — what accuracy/error threshold is 'good enough' for ash predictions",
+        "Plan holdout evaluation on future 1 month data",
+        "Define prediction output validation rules (sanity bounds, anomaly detection on outputs)",
+        "Plan for model drift detection once predictions are consumed by KPIs and frontend"
+      ],
+      "flags": [
+        "Acceptance criteria for ash model accuracy need domain input — what error margin is acceptable?",
+        "Drift detection is future scope but should be designed for now."
+      ]
+    },
+    {
+      "id": "EPIC-12",
+      "title": "Access Control & Data Governance",
+      "summary": "Define IAM policies, access patterns, and data governance for the shared S3, DynamoDB, and API resources across data, ML, infrastructure, and UI teams.",
+      "tasks_to_flesh_out": [
+        "Map out which teams/roles need access to which resources (S3 buckets, DynamoDB tables, APIs)",
+        "Define IAM policies per role",
+        "Coordinate with internal infrastructure team on account/resource setup",
+        "Document data governance rules (who can write to silver layer, who can read, audit logging)"
+      ],
+      "flags": [
+        "Multiple teams touching shared resources — without this, things will break or leak."
+      ]
+    },
+    {
+      "id": "EPIC-13",
+      "title": "Automated Root Cause Analysis via Equipment Graph Traversal",
+      "summary": "Build an LLM-powered interface that takes detected issues from the attribution pipeline (EPIC-15) and traverses upstream through the equipment graph to identify the probable root cause equipment and evidence. Extends Layer 2 attribution with deeper causal reasoning.",
+      "phase": "future",
+      "context": {
+        "concept": "When the issue attribution pipeline (EPIC-15) detects an equipment anomaly, this system uses LLM reasoning to walk upstream in the equipment graph, checking each node for anomalies or linked issues, to find the root cause rather than just the symptomatic equipment.",
+        "llm_integration": "Equipment graph must be LLM-traversable so an LLM can act as the reasoning engine — interpreting tag data and deciding traversal path.",
+        "normal_conditions": "Derived from KPI baselines (EPIC-03/04/05) and historical operating ranges",
+        "issues_data": "Equipment issues from delay classification (EPIC-07) and detected issues from attribution pipeline (EPIC-15)",
+        "relationship_to_layer_2": "EPIC-15 answers 'which equipment is behaving abnormally'. This epic answers 'what is the upstream root cause of that abnormality'."
+      },
+      "dependencies": ["EPIC-02", "EPIC-15", "EPIC-07", "EPIC-09"],
+      "tasks_to_flesh_out": [
+        "Define 'normal operating range' per equipment/tag — static thresholds vs dynamic baselines",
+        "Define anomaly detection method for real-time tag checks (simple threshold vs statistical)",
+        "Implement graph traversal logic — upstream walk with anomaly checking at each node",
+        "Design LLM integration — prompt structure, tool/function calling for graph queries and tag lookups",
+        "Build interface (API endpoint or chat-based) for querying equipment health",
+        "Return structured root cause report: root cause equipment, evidence (which tags, how far from normal), path traversed",
+        "Test against known historical incidents from delay data to validate accuracy"
+      ],
+      "flags": [
+        "This is a high-value feature but depends on most other epics being complete.",
+        "LLM reasoning quality depends heavily on equipment graph schema and tag metadata quality from EPIC-02.",
+        "Anomaly detection approach needs scoping — start simple (thresholds) and iterate."
+      ]
+    },
+    {
+      "id": "EPIC-14",
+      "title": "KPI Calculation — Uptime & KPI Deviation Monitoring",
+      "summary": "Calculate plant and per-circuit uptime KPI from AMPLA delay data, and build a unified monitoring layer across all four KPIs (throughput, recovery, ash distance, uptime) that detects deviations and triggers the issue attribution pipeline.",
+      "context": {
+        "uptime_source": "AMPLA delay/event data — plant running vs off/delay periods",
+        "kpi_scope": ["Throughput (EPIC-03)", "Recovery (EPIC-04)", "Ash distance (EPIC-06)", "Uptime (this epic)"],
+        "deviation_trigger": "When any KPI moves into Below Average or worse at plant or circuit level, create a KPI_EVENT for Layer 2 (EPIC-15)",
+        "circuits": ["DMC Coarse Circuit 1", "DMC Coarse Circuit 2", "Fine Spiral Circuit", "Ultra Fine Flotation Circuit"],
+        "ml_design_layer": "Layer 1 — KPI Monitoring"
+      },
+      "tasks_to_flesh_out": [
+        "Extract plant running/off/delay periods from AMPLA delay data in silver layer",
+        "Calculate uptime KPI at plant level and per-circuit",
+        "Classify uptime into performance buckets (same scheme as other KPIs)",
+        "Build unified KPI monitoring layer that watches all 4 KPIs",
+        "Define deviation detection logic — threshold for triggering Layer 2 (Below Average or worse)",
+        "Implement KPI_EVENT output — structured record of which KPIs deviated, which circuit, severity, time window. Written to DynamoDB as the parent entity for downstream ISSUEs and RECOMMENDATIONs.",
+        "Validate uptime calculations against known outage periods"
+      ],
+      "flags": [
+        "Uptime calculation depends on how cleanly AMPLA delay data maps to running/not-running — may need profiling.",
+        "Deviation trigger threshold needs domain input — is Below Average the right cutoff for all KPIs?"
+      ]
+    },
+    {
+      "id": "EPIC-15",
+      "title": "Issue Attribution Pipeline",
+      "summary": "When a KPI_EVENT is created (EPIC-14), identify which specific equipment is causing it using unsupervised pattern discovery and supervised known-issue models. Each detected problem is written as an ISSUE linked to the parent KPI_EVENT. This is Layer 2 of the ML system design.",
+      "context": {
+        "trigger": "KPI_EVENTs from EPIC-14",
+        "ml_design_layer": "Layer 2 — Issue Attribution",
+        "approach": {
+          "unsupervised": "Cluster equipment tag behaviour during KPI deviation periods vs normal periods to discover recurring abnormal patterns without labels",
+          "supervised": "Where known examples exist (from AMPLA delays or domain knowledge), build targeted per-issue models using related tags as features"
+        },
+        "equipment_similarity": "Same-type equipment (pumps, cyclones, screens) share tag structures — models trained on one instance can be applied across the fleet. EPIC-02 provides the equipment-to-tag mapping.",
+        "output_schema": {
+          "entity": "ISSUE — linked to parent KPI_EVENT",
+          "equipment": "Which equipment is anomalous",
+          "anomalous_tags": "Which tags are abnormal and how (direction, magnitude)",
+          "linked_kpi_event": "Parent KPI_EVENT that triggered this attribution",
+          "confidence": "Confidence / severity score",
+          "time_window": "When the issue was detected"
+        }
+      },
+      "tasks_to_flesh_out": [
+        "Define 'normal' vs 'deviation' periods using KPI monitoring output (EPIC-14) to create labelled time windows",
+        "For each equipment group, extract tag behaviour features during normal vs deviation periods",
+        "Unsupervised: cluster tag behaviour during deviation periods — identify recurring abnormal patterns (e.g., isolation forest, DBSCAN on tag residuals)",
+        "Supervised: identify known issue types from AMPLA delay data and domain knowledge, build per-issue models",
+        "Implement equipment similarity — group same-type equipment, train shared models across instances",
+        "Define structured ISSUE output schema (equipment, anomalous tags, linked KPI_EVENT, confidence, time window)",
+        "Build pipeline to run attribution when KPI_EVENTs are received",
+        "Validate detected ISSUEs against known historical incidents from delay data",
+        "Write ISSUEs to DynamoDB linked to parent KPI_EVENT for frontend consumption"
+      ],
+      "flags": [
+        "Unsupervised clustering method needs experimentation — start with isolation forest / DBSCAN on tag residuals.",
+        "Equipment similarity depends on EPIC-02 tag classification quality — set point vs PV distinction is critical.",
+        "Per-circuit vs plant-level attribution: do we always drill to circuit first, or can plant-level issues skip to equipment?"
+      ]
+    },
+    {
+      "id": "EPIC-16",
+      "title": "Recommendation Engine",
+      "summary": "For each ISSUE from the attribution pipeline (EPIC-15), recommend set point changes that historically resolved similar issues. Each recommendation is a RECOMMENDATION entity linked to its parent ISSUE. Includes correlation across multiple ISSUEs on the same KPI_EVENT and prioritisation logic. This is Layer 3 of the ML system design.",
+      "context": {
+        "trigger": "ISSUEs from EPIC-15 (each linked to a parent KPI_EVENT)",
+        "ml_design_layer": "Layer 3 — Recommendations",
+        "phases": {
+          "phase_1_naive": "Don't scope to specific equipment initially. For a detected issue, find all historical occurrences of the same pattern, identify what set point changes happened plant-wide during recovery periods, rank by frequency and correlation strength.",
+          "phase_2_equipment_scoped": "Scope recommendations to set points on the specific equipment and its upstream/downstream neighbours (using equipment graph from EPIC-02). Weight by equipment-specific vs plant-wide evidence."
+        },
+        "pattern_matching": {
+          "step_1": "Find past occurrences of the same issue (same equipment or same issue type)",
+          "step_2": "Look at set point tags in a window around each occurrence",
+          "step_3": "Identify which set points changed during the recovery period (KPI returning to normal)",
+          "step_4": "Aggregate across occurrences — which changes appear most consistently",
+          "step_5": "Present as recommendation with evidence (how many times this worked, average improvement)"
+        },
+        "output_example": "KPI_EVENT: Circuit 1 recovery Below Average. ISSUE: Cyclone pump CPU007 — abnormal pressure differential. RECOMMENDATION: Reduce medium density set point by 0.02. Evidence: Resolved similar issues 4/5 times in last 3 months. Affected KPI: Circuit 1 recovery improved by avg 2.3% within 2 hours.",
+        "correlation": {
+          "description": "When a KPI_EVENT has multiple ISSUEs, the engine correlates them to identify whether they share a common root cause. Multiple ISSUEs firing together may imply an upstream problem — recommendations should target the upstream cause rather than each symptom individually.",
+          "prioritisation": "Recommendations are ranked by: evidence strength (historical success rate), number of ISSUEs addressed, confidence, and recency of evidence. Only the most actionable recommendations are surfaced to the operator."
+        }
+      },
+      "tasks_to_flesh_out": [
+        "Implement set point change detection — identify when set points changed in the silver layer (simple delta threshold vs change-point detection)",
+        "Define the time window around an issue to search for corrective set point changes",
+        "Build historical pattern matching: for a given issue type, find past occurrences and associated set point changes during recovery",
+        "Implement correlation scoring — rank set point changes by frequency and strength of association with KPI recovery",
+        "Phase 1: plant-wide recommendation generation (all set points, broad net)",
+        "Phase 2: equipment-scoped recommendations using equipment graph neighbours (EPIC-02)",
+        "Define minimum evidence threshold — how many historical occurrences before trusting a recommendation",
+        "Handle overlapping ISSUEs — when a KPI_EVENT has multiple ISSUEs, correlate to identify shared root causes and avoid conflicting recommendations",
+        "Implement prioritisation logic — rank RECOMMENDATIONs by evidence strength, number of ISSUEs addressed, confidence, recency",
+        "Write RECOMMENDATIONs to DynamoDB linked to parent ISSUE in agreed schema (EPIC-10) for frontend consumption",
+        "Validate recommendations against known historical resolutions with domain experts"
+      ],
+      "flags": [
+        "Set point change detection method is an open question — simple delta threshold vs statistical change-point detection.",
+        "Correlation ≠ causation — set point changes that correlate with improvement may not be causal. Need domain validation.",
+        "Window size around issues for pattern matching needs experimentation.",
+        "Minimum historical occurrence threshold needs defining — too low = unreliable, too high = no recommendations."
+      ]
+    },
+    {
+      "id": "EPIC-17",
+      "title": "Event Tracking & Recommendation Lifecycle",
+      "summary": "Track every KPI_EVENT → ISSUE → RECOMMENDATION chain through its full lifecycle. Monitor whether recommended set point changes were applied, whether KPIs recovered, and record outcomes for future learning.",
+      "context": {
+        "entity_lifecycle": {
+          "KPI_EVENT": "Created → ISSUEs attributed → Monitoring → Resolved (KPIs recovered) / Unresolved",
+          "ISSUE": "Created → RECOMMENDATIONs generated → Monitoring → Resolved / Unresolved",
+          "RECOMMENDATION": "Surfaced → Accepted (explicit or implicit) → Monitoring → Effective / Ineffective"
+        },
+        "acceptance_detection": {
+          "explicit": "Operator clicks accept in the dashboard",
+          "implicit": "System detects the recommended set point change was made on the relevant tags without explicit acceptance (tolerance logic needed — operators may not set the exact recommended value)"
+        },
+        "monitoring": "After a RECOMMENDATION is accepted, track the relevant KPIs and tags to determine if the issue resolved. Record time-to-resolution and KPI improvement magnitude.",
+        "outcome_record": {
+          "what_triggered": "Which KPI_EVENT and ISSUEs",
+          "what_was_recommended": "Set point changes with target values",
+          "what_actually_changed": "Actual tag values before/after",
+          "kpi_outcome": "Whether the parent KPI_EVENT resolved and by how much",
+          "operator_feedback": "Any operator notes or corrections"
+        },
+        "feedback_value": "Closed events with outcomes become the training signal for improving EPIC-15 (issue attribution accuracy) and EPIC-16 (recommendation ranking) over time."
+      },
+      "tasks_to_flesh_out": [
+        "Define lifecycle state machine for KPI_EVENT, ISSUE, and RECOMMENDATION entities",
+        "Implement explicit acceptance tracking — operator accept/dismiss actions in dashboard",
+        "Implement implicit acceptance detection — monitor set point tags for changes matching recommendations (with tolerance)",
+        "Build outcome monitoring — after acceptance, track KPI recovery over a configurable window",
+        "Record full event outcome: what was recommended, what changed, whether KPIs improved",
+        "Implement auto-resolution logic — detect when parent KPI_EVENT KPIs return to normal",
+        "Store event history in DynamoDB with queryable lifecycle state",
+        "Build DynamoDB Streams + Lambda pipeline to notify frontend of lifecycle state changes",
+        "Define implicit acceptance tolerance — how fuzzy should set point change matching be"
+      ],
+      "flags": [
+        "Implicit acceptance tolerance is an open question — too tight misses real actions, too loose creates false positives.",
+        "Outcome attribution is hard when multiple RECOMMENDATIONs are acted on simultaneously.",
+        "This epic is critical for the system to learn and improve over time — without it, EPIC-15 and EPIC-16 remain static."
+      ]
+    },
+    {
+      "id": "EPIC-18",
+      "title": "Operator Feedback & Issue Taxonomy",
+      "phase": "phase_2",
+      "summary": "Enable operators to tag ISSUEs and RECOMMENDATIONs against a growing issue taxonomy (e.g. 'upstream feed quality', 'cyclone blockage'). Over time the system learns indicator-to-issue mappings and can suggest labels. Nice-to-have enhancement that improves recommendation quality as the knowledge base grows.",
+      "context": {
+        "taxonomy": "Starts with a small predefined set of issue categories seeded from operator/domain knowledge. Operators can extend it.",
+        "learning": "As operators tag ISSUEs, the system builds a mapping between detected patterns (from EPIC-15) and human-labelled issue types. Future state: system suggests issue labels automatically.",
+        "value": "Enables the recommendation engine (EPIC-16) to weight recommendations differently based on issue type, and provides a reviewable knowledge base for operational review.",
+        "relationship_to_phase_1": "Phase 1 operates without taxonomy — ISSUEs are identified by equipment and tag patterns only. This epic adds the human-readable classification layer on top."
+      },
+      "tasks_to_flesh_out": [
+        "Define seed issue taxonomy with domain experts — initial set of categories",
+        "Build UI for operators to tag ISSUEs against taxonomy categories",
+        "Allow operators to add new categories to the taxonomy",
+        "Store issue tags in DynamoDB linked to ISSUE and RECOMMENDATION documents",
+        "Build reporting/analytics on issue frequency by category",
+        "Future: train classifier to auto-suggest issue labels based on EPIC-15 patterns and historical operator tags"
+      ],
+      "flags": [
+        "This is a Phase 2 nice-to-have — not required for initial system operation.",
+        "Value grows with usage — needs sufficient event history before auto-suggestion is viable.",
+        "Taxonomy design needs operator input — too granular and it won't be used, too coarse and it's not useful."
+      ]
+    }
+  ]
+}
