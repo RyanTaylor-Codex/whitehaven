@@ -13,3 +13,6 @@ wheels/
 *.csv
 *.xlsx
 *.parquet
+
+# Kiro
+.kiro/
